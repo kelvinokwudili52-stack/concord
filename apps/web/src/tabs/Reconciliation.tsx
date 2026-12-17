@@ -25,6 +25,17 @@ import {
   when,
 } from "../ui";
 
+export async function sha256Utf8(text: string): Promise<string> {
+  const bytes = new TextEncoder().encode(text);
+  const hash = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+export function findDuplicateRegister(digest: string, registers: RegisterFile[]): RegisterFile | undefined {
+  const target = digest.toLowerCase();
+  return registers.find((r) => r.sha256.toLowerCase() === target);
+}
+
 function nowLocal(): string {
   const d = new Date();
   return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
@@ -33,19 +44,29 @@ function nowLocal(): string {
 function Imports({
   asset,
   hasRuns,
+  registers = [],
+  runs = [],
+  onSelectRun,
   onDone,
 }: {
   asset: AssetSummary;
   hasRuns: boolean;
+  registers?: RegisterFile[];
+  runs?: RunSummary[];
+  onSelectRun?: (runId: number) => void;
   onDone: (runId?: number) => void;
 }) {
   const register = useRef<HTMLInputElement>(null);
   const journal = useRef<HTMLInputElement>(null);
   const [asOf, setAsOf] = useState(nowLocal);
+  const [duplicate, setDuplicate] = useState<RegisterFile | undefined>();
   const reg = useAction();
   const jr = useAction();
   const [journalNote, setJournalNote] = useState<string>();
   const [journalIssues, setJournalIssues] = useState<Issue[]>([]);
+
+  const matchingRun = duplicate ? runs.find((r) => r.asOf === duplicate.asOf) : undefined;
+
   return (
     <div className="grid gap-6 md:grid-cols-2">
       <form
@@ -57,6 +78,7 @@ function Imports({
             const out = await api<{ run: Run | null }>(`/assets/${asset.id}/registers`, {
               body: { csv, asOf: localToIso(asOf), source: register.current?.files?.[0]?.name },
             });
+            setDuplicate(undefined);
             onDone(out.run?.id);
           });
         }}
@@ -65,8 +87,47 @@ function Imports({
           label="Register export"
           hint="CSV with holder_id and units. Optional: holder_name, account (the holder's Stellar address) and status (active or frozen)."
         >
-          <input ref={register} type="file" accept=".csv,text/csv" className={`${inputClass} py-1`} />
+          <input
+            ref={register}
+            type="file"
+            accept=".csv,text/csv"
+            className={`${inputClass} py-1`}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              setDuplicate(undefined);
+              if (!file || registers.length === 0) return;
+              void file
+                .text()
+                .then((text) => sha256Utf8(text))
+                .then((digest) => setDuplicate(findDuplicateRegister(digest, registers)))
+                .catch(() => setDuplicate(undefined));
+            }}
+          />
         </Field>
+        {duplicate && (
+          <div role="status" className="flex flex-col gap-2 rounded border border-warn bg-sunken p-3 text-[13px]">
+            <p className="text-warn">
+              Already imported as of {when(duplicate.asOf)}
+              {duplicate.source ? ` (${duplicate.source})` : ""}.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              {matchingRun && onSelectRun && (
+                <Button
+                  type="button"
+                  onClick={() => {
+                    onSelectRun(matchingRun.id);
+                    setDuplicate(undefined);
+                  }}
+                >
+                  Open existing run
+                </Button>
+              )}
+              <Button type="button" onClick={() => setDuplicate(undefined)}>
+                Continue anyway
+              </Button>
+            </div>
+          </div>
+        )}
         <TemplateLink kind="register" />
         <Field label="Register as of" hint={`Chain holdings are taken at this instant. ${LOCAL_TIME_HINT}`}>
           <input type="datetime-local" value={asOf} onChange={(e) => setAsOf(e.target.value)} className={inputClass} required />
@@ -277,7 +338,19 @@ export function Reconciliation({ asset, onChange }: { asset: AssetSummary; onCha
         </div>
       </div>
       {rerun.error && <ErrorNote message={rerun.error} />}
-      {showImport && <Imports asset={asset} hasRuns onDone={refresh} />}
+      {showImport && (
+        <Imports
+          asset={asset}
+          hasRuns
+          registers={registers}
+          runs={list}
+          onSelectRun={(id) => {
+            setSelected(id);
+            setShowImport(false);
+          }}
+          onDone={refresh}
+        />
+      )}
       <IssueList issues={issues} what="register" />
 
       {view.error && <ErrorNote message={`Showing what was last loaded. ${view.error}`} />}
