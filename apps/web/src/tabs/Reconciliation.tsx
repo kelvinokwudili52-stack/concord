@@ -185,11 +185,32 @@ function Registers({ asset, files, onChange }: { asset: AssetSummary; files: Reg
   );
 }
 
+type PositionSort = "address" | "chain" | "register" | "diff";
+
+function numVal(v: string | null | undefined): number {
+  if (!v) return 0;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+}
+
 export function Reconciliation({ asset, onChange }: { asset: AssetSummary; onChange: () => void }) {
   const [selected, setSelected] = useState<number | undefined>();
   const [showImport, setShowImport] = useState(false);
   const [onlyBreaks, setOnlyBreaks] = useState(true);
+  const [onlyStatusMismatch, setOnlyStatusMismatch] = useState(false);
+  const [posQuery, setPosQuery] = useState("");
+  const [sortBy, setSortBy] = useState<PositionSort>("address");
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   const [version, setVersion] = useState(0);
+
+  const toggleSort = (col: PositionSort) => {
+    if (sortBy === col) {
+      setSortDir((d) => (d === "asc" ? "desc" : "asc"));
+    } else {
+      setSortBy(col);
+      setSortDir(col === "address" ? "asc" : "desc");
+    }
+  };
   // One read, in order: the list decides which run to show, so a run that was just deleted
   // along with its register is never asked for.
   const view = useLoad(async () => {
@@ -240,7 +261,22 @@ export function Reconciliation({ asset, onChange }: { asset: AssetSummary; onCha
 
   // Rows the selected run's register file had turned away, kept with the file itself.
   const issues: Issue[] = registers.find((f) => f.id === r?.registerId)?.issues ?? [];
-  const lines = r ? (onlyBreaks ? r.lines.filter((l) => !l.matched) : r.lines) : [];
+  const q = posQuery.trim().toLowerCase();
+  const lines = (r ? r.lines : [])
+    .filter((l) => (!onlyBreaks || !l.matched))
+    .filter((l) => !onlyStatusMismatch || Boolean(l.chainStatus && l.registerStatus && l.chainStatus !== l.registerStatus))
+    .filter((l) => !q || l.address.toLowerCase().includes(q) || l.holderIds.some((h) => h.toLowerCase().includes(q)))
+    .slice()
+    .sort((a, b) => {
+      let cmp = 0;
+      if (sortBy === "address") cmp = a.address.localeCompare(b.address);
+      else if (sortBy === "chain") cmp = numVal(a.chainUnits) - numVal(b.chainUnits);
+      else if (sortBy === "register") cmp = numVal(a.registerUnits) - numVal(b.registerUnits);
+      else cmp = Math.abs(numVal(a.difference)) - Math.abs(numVal(b.difference));
+      if (cmp === 0) cmp = a.address.localeCompare(b.address);
+      return sortDir === "asc" ? cmp : -cmp;
+    });
+  const sortArrow = (col: PositionSort) => (sortBy === col ? (sortDir === "asc" ? " ↑" : " ↓") : "");
   return (
     <div className="flex flex-col gap-8">
       <div className="flex flex-wrap items-end justify-between gap-3">
@@ -322,24 +358,58 @@ export function Reconciliation({ asset, onChange }: { asset: AssetSummary; onCha
           <Section
             title="Positions"
             aside={
-              <label className="flex items-center gap-2 text-[13px]">
-                <input type="checkbox" checked={onlyBreaks} onChange={(e) => setOnlyBreaks(e.target.checked)} />
-                Only unmatched
-              </label>
+              <div className="flex flex-wrap items-center gap-3">
+                <input
+                  type="search"
+                  value={posQuery}
+                  onChange={(e) => setPosQuery(e.target.value)}
+                  placeholder="Search address or holder ID…"
+                  aria-label="Search positions"
+                  className={`${inputClass} w-56`}
+                />
+                <label className="flex items-center gap-2 text-[13px]">
+                  <input type="checkbox" checked={onlyBreaks} onChange={(e) => setOnlyBreaks(e.target.checked)} />
+                  Only unmatched
+                </label>
+                <label className="flex items-center gap-2 text-[13px]">
+                  <input
+                    type="checkbox"
+                    checked={onlyStatusMismatch}
+                    onChange={(e) => setOnlyStatusMismatch(e.target.checked)}
+                  />
+                  Status mismatch
+                </label>
+              </div>
             }
           >
             {lines.length === 0 ? (
-              <p className="text-[13px] text-muted">No unmatched positions.</p>
+              <p className="text-[13px] text-muted">No matching positions.</p>
             ) : (
               <TableWrap>
                 <table className="tbl">
                   <thead>
                     <tr>
-                      <th>Address</th>
+                      <th>
+                        <button type="button" className="font-medium hover:underline" onClick={() => toggleSort("address")}>
+                          Address{sortArrow("address")}
+                        </button>
+                      </th>
                       <th>Register holders</th>
-                      <th className="r">Chain</th>
-                      <th className="r">Register</th>
-                      <th className="r">Difference</th>
+                      <th className="r">
+                        <button type="button" className="font-medium hover:underline" onClick={() => toggleSort("chain")}>
+                          Chain{sortArrow("chain")}
+                        </button>
+                      </th>
+                      <th className="r">
+                        <button type="button" className="font-medium hover:underline" onClick={() => toggleSort("register")}>
+                          Register{sortArrow("register")}
+                        </button>
+                      </th>
+                      <th className="r">
+                        <button type="button" className="font-medium hover:underline" onClick={() => toggleSort("diff")}>
+                          Difference{sortArrow("diff")}
+                        </button>
+                      </th>
                       <th>Chain status</th>
                       <th>Register status</th>
                     </tr>
