@@ -426,7 +426,47 @@ export function TableWrap({ children }: { children: ReactNode }) {
   return <div className="overflow-x-auto rounded border border-line bg-surface">{children}</div>;
 }
 
+/** Mirrored from services/api/src/api.ts (10 MiB upload limit). */
+export const MAX_CSV_BYTES = 10 * 1024 * 1024;
+
+export function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+async function readBytes(blob: Blob): Promise<Uint8Array> {
+  if (typeof blob.arrayBuffer === "function") {
+    return new Uint8Array(await blob.arrayBuffer());
+  }
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(new Uint8Array(reader.result as ArrayBuffer));
+    reader.onerror = () => reject(reader.error ?? new Error("Could not read file."));
+    reader.readAsArrayBuffer(blob);
+  });
+}
+
 export async function readFile(file: File | undefined | null): Promise<string> {
   if (!file) throw new Error("Choose a CSV file first");
-  return file.text();
+  if (file.size > MAX_CSV_BYTES) {
+    throw new Error(`This file is ${formatFileSize(file.size)}, which exceeds the 10 MB upload limit.`);
+  }
+  const head = await readBytes(file.slice(0, 512));
+  if (
+    head.length >= 4 &&
+    head[0] === 0x50 &&
+    head[1] === 0x4b &&
+    ((head[2] === 0x03 && head[3] === 0x04) || (head[2] === 0x05 && head[3] === 0x06))
+  ) {
+    throw new Error("This looks like an Excel workbook or ZIP archive, not a CSV file. Export it as CSV first.");
+  }
+  if (head.length >= 4 && head[0] === 0x25 && head[1] === 0x50 && head[2] === 0x44 && head[3] === 0x46) {
+    throw new Error("This looks like a PDF file, not a CSV file.");
+  }
+  if (head.length >= 4 && head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4e && head[3] === 0x47) {
+    throw new Error("This looks like an image file, not a CSV file.");
+  }
+  if (typeof file.text === "function") return file.text();
+  return new TextDecoder("utf-8").decode(await readBytes(file));
 }

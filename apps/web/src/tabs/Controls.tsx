@@ -17,6 +17,7 @@ import {
   Tx,
   Units,
   inputClass,
+  formatFileSize,
   readFile,
   useAction,
   useLoad,
@@ -36,6 +37,7 @@ export function Controls({ asset, onChange }: { asset: AssetSummary; onChange: (
     [asset.id, asset.syncedLedger],
   );
   const file = useRef<HTMLInputElement>(null);
+  const [chosen, setChosen] = useState<{ name: string; size: number }>();
   const upload = useAction();
   const [note, setNote] = useState<string>();
   const [issues, setIssues] = useState<Issue[]>([]);
@@ -173,7 +175,21 @@ export function Controls({ asset, onChange }: { asset: AssetSummary; onChange: (
             label="Instruction file"
             hint="CSV with ref, type (authorize, freeze, unfreeze or clawback), account and issued_at. Optional: units (required for a clawback), approved_by, reason. An instruction covers an action taken within 72 hours after it."
           >
-            <input ref={file} type="file" accept=".csv,text/csv" className={`${inputClass} py-1`} />
+            <input
+              ref={file}
+              type="file"
+              accept=".csv,text/csv"
+              className={`${inputClass} py-1`}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                setChosen(f ? { name: f.name, size: f.size } : undefined);
+              }}
+            />
+            {chosen && (
+              <span className="text-xs text-muted">
+                {chosen.name} ({formatFileSize(chosen.size)})
+              </span>
+            )}
           </Field>
           <TemplateLink kind="instructions" />
           {upload.error && <ErrorNote message={upload.error} />}

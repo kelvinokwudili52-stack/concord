@@ -19,6 +19,7 @@ import {
   Units,
   inputClass,
   localToIso,
+  formatFileSize,
   readFile,
   useAction,
   useLoad,
@@ -42,6 +43,8 @@ function Imports({
   const register = useRef<HTMLInputElement>(null);
   const journal = useRef<HTMLInputElement>(null);
   const [asOf, setAsOf] = useState(nowLocal);
+  const [regFile, setRegFile] = useState<{ name: string; size: number }>();
+  const [jrFile, setJrFile] = useState<{ name: string; size: number }>();
   const reg = useAction();
   const jr = useAction();
   const [journalNote, setJournalNote] = useState<string>();
@@ -65,7 +68,21 @@ function Imports({
           label="Register export"
           hint="CSV with holder_id and units. Optional: holder_name, account (the holder's Stellar address) and status (active or frozen)."
         >
-          <input ref={register} type="file" accept=".csv,text/csv" className={`${inputClass} py-1`} />
+          <input
+            ref={register}
+            type="file"
+            accept=".csv,text/csv"
+            className={`${inputClass} py-1`}
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              setRegFile(f ? { name: f.name, size: f.size } : undefined);
+            }}
+          />
+          {regFile && (
+            <span className="text-xs text-muted">
+              {regFile.name} ({formatFileSize(regFile.size)})
+            </span>
+          )}
         </Field>
         <TemplateLink kind="register" />
         <Field label="Register as of" hint={`Chain holdings are taken at this instant. ${LOCAL_TIME_HINT}`}>
@@ -98,7 +115,21 @@ function Imports({
           label="Transaction journal (optional)"
           hint="CSV with ref, date, type (issue, transfer, redeem or clawback) and units. Optional: from_account, to_account, tx_hash. Enables movement matching."
         >
-          <input ref={journal} type="file" accept=".csv,text/csv" className={`${inputClass} py-1`} />
+          <input
+            ref={journal}
+            type="file"
+            accept=".csv,text/csv"
+            className={`${inputClass} py-1`}
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              setJrFile(f ? { name: f.name, size: f.size } : undefined);
+            }}
+          />
+          {jrFile && (
+            <span className="text-xs text-muted">
+              {jrFile.name} ({formatFileSize(jrFile.size)})
+            </span>
+          )}
         </Field>
         <TemplateLink kind="journal" />
         {jr.error && <ErrorNote message={jr.error} />}
